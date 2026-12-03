@@ -4,7 +4,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 phase="${1:-help}"
 data="${DATA_ROOT:-/mnt/data/wxh/wdl}"
 sample="${OMNI_DATA:-$data/datasets/omni-math-pilot-v1}"
-dest="${OMNI_RESULT:-$data/results/OODmethod/qwen3-fisher-v1/omni-math-pilot}"
+dest="${OMNI_RESULT:-$data/results/OODmethod/qwen3-fisher-v1/omni-math-pilot-v2}"
 export HF_HOME="${HF_HOME:-$data/cache/huggingface}" PYTHONUNBUFFERED=1
 if [[ "$phase" == prepare ]]; then
   mkdir -p "$sample"
@@ -27,7 +27,7 @@ common=(--dataset "$sample" --output "$dest")
 if [[ "$phase" != analyze ]]; then
   : "${QWEN3_MODEL_PATH:?Set QWEN3_MODEL_PATH to the local Qwen3-8B snapshot}"
   python -m geom_diagnostics.omni_pilot generate "${common[@]}" \
-    --model "$QWEN3_MODEL_PATH" --max-tokens "${MAX_TOKENS:-2048}" --device "${DEVICE:-cuda}" "${limit[@]}"
+    --model "$QWEN3_MODEL_PATH" --max-tokens "${MAX_TOKENS:-4096}" --device "${DEVICE:-cuda}" "${limit[@]}"
 fi
 if [[ "$phase" == all || "$phase" == analyze ]]; then
   python -m geom_diagnostics.omni_pilot analyze "${common[@]}" --bootstrap "${BOOTSTRAP:-1000}"

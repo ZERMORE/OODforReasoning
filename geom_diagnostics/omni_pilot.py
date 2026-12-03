@@ -17,6 +17,11 @@ from .model_transfer import SIGNS
 from .run import question_hash, read, verified_rows, write
 
 REPO = "KbsdJames/Omni-MATH"
+OMNI_SYSTEM = (
+    r"Solve the problem in English. Give a concise derivation with only the essential steps. "
+    r"Once you have the answer, end with one line containing the final answer in \boxed{}. "
+    r"Do not repeat the derivation or continue after the boxed answer."
+)
 SCALAR = re.compile(r"[+-]?(?:\d+(?:\.\d+)?|\d+\s*/\s*[1-9]\d*|\\(?:d?frac|tfrac)\s*\{[+-]?\d+\}\s*\{[1-9]\d*\})")
 
 
@@ -103,6 +108,7 @@ def generate(args):
     settings = dict(sample=sample, selection=digest([r["id"] for r in rows]), model=str(checkpoint),
                     model_config=file_hash(checkpoint/"config.json"), max_tokens=args.max_tokens,
                     dtype="bfloat16", thinking=False, temperature=0, device=args.device,
+                    system_prompt=OMNI_SYSTEM,
                     code={p.name:file_hash(p) for p in files})
     manifest = dict(settings=settings, signature=digest(settings), count=len(rows), complete=False)
     marker = out/"manifest.json"
@@ -136,7 +142,11 @@ def generate(args):
             check_record(read(dest))
             continue
         start = perf_counter()
-        _, prompt, _ = build_prompt(tokenizer,r,"math",pack,enable_thinking=False)
+        _, prompt, _ = build_prompt(tokenizer, r, "math", pack, enable_thinking=False,
+                                    system_prompt=OMNI_SYSTEM)
+        context = model.config.max_position_embeddings
+        if len(prompt) + args.max_tokens > context:
+            raise ValueError(f"Prompt and token budget exceed context for {r['id']}")
         if not head_checked:
             engine.check_head(model,prompt)
             head_checked = True
@@ -218,7 +228,7 @@ def main():
     parser.add_argument("--output",type=Path)
     parser.add_argument("--model",type=Path)
     parser.add_argument("--size",type=positive,default=100)
-    parser.add_argument("--max-tokens",type=positive,default=2048)
+    parser.add_argument("--max-tokens",type=positive,default=4096)
     parser.add_argument("--device",default="cuda")
     parser.add_argument("--limit",type=positive)
     parser.add_argument("--bootstrap",type=positive,default=1000)

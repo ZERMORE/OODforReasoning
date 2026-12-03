@@ -24,20 +24,21 @@ def load_pack(task, path=None):
     return pack
 
 
-def build_prompt(tokenizer, example, task, pack, mode="chat", *, enable_thinking=None):
+def build_prompt(tokenizer, example, task, pack, mode="chat", *, enable_thinking=None, system_prompt=None):
+    system = SYSTEM[task] if system_prompt is None else system_prompt
     question = example["question"]
     if example["options"]:
         question += "\nAnswer Choices:\n" + "\n".join(example["options"])
     prefix = "\n\n".join(f"Q: {item['question']}\nA: {item['answer']}" for item in pack["examples"])
     content = (prefix + "\n\n" if prefix else "") + f"Q: {question}\nA:"
     if mode == "chat":
-        messages = [{"role": "system", "content": SYSTEM[task]}, {"role": "user", "content": content}]
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
         if not tokenizer.chat_template:
             raise ValueError("Tokenizer has no chat template; choose --prompt-mode plain explicitly")
         thinking = {} if enable_thinking is None else {"enable_thinking": enable_thinking}
         text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, **thinking)
         ids = tokenizer.encode(text, add_special_tokens=False)
     else:
-        text = SYSTEM[task] + "\n\n" + content
+        text = system + "\n\n" + content
         ids = tokenizer.encode(text, add_special_tokens=True)
     return text, ids, {"prompt_hash": digest(text), "pack_hash": digest(pack), "prompt_mode": mode}
