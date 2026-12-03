@@ -24,7 +24,7 @@ def load_pack(task, path=None):
     return pack
 
 
-def build_prompt(tokenizer, example, task, pack, mode="chat"):
+def build_prompt(tokenizer, example, task, pack, mode="chat", *, enable_thinking=None):
     question = example["question"]
     if example["options"]:
         question += "\nAnswer Choices:\n" + "\n".join(example["options"])
@@ -34,7 +34,8 @@ def build_prompt(tokenizer, example, task, pack, mode="chat"):
         messages = [{"role": "system", "content": SYSTEM[task]}, {"role": "user", "content": content}]
         if not tokenizer.chat_template:
             raise ValueError("Tokenizer has no chat template; choose --prompt-mode plain explicitly")
-        text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        thinking = {} if enable_thinking is None else {"enable_thinking": enable_thinking}
+        text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, **thinking)
         ids = tokenizer.encode(text, add_special_tokens=False)
     else:
         text = SYSTEM[task] + "\n\n" + content

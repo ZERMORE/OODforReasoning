@@ -46,8 +46,8 @@ def load_model(args):
         attn_implementation=args.attention, local_files_only=args.local_files_only,
         trust_remote_code=False, use_safetensors=True,
     ).to(args.device).eval()
-    if model.config.model_type not in {"llama", "qwen2"}:
-        raise ValueError("This runner validates only Llama and Qwen2 dense linear heads")
+    if model.config.model_type not in {"llama", "qwen2", "qwen3"}:
+        raise ValueError("This runner validates only Llama, Qwen2 and Qwen3 dense linear heads")
     return model, tokenizer
 
 
