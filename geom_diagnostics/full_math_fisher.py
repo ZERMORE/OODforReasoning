@@ -13,6 +13,7 @@ from .omni_pilot import OMNI_SYSTEM, REPO, positive, reference
 from .run import question_hash, read, verified_rows, write
 
 SIZES = {"math": 5000, "omni": 4428}
+PRE_GRADER_FIX_SHA = "3f04da0c77ef7fc5bca1df4d3c742d39a3a4ab988cb94164926d90e7e0b1aad1"
 
 
 def prepare(args):
@@ -69,7 +70,14 @@ def grading(parsed, gold):
         return False, "exact"
     if gold.startswith("$") and gold.endswith("$"):
         gold = gold[1:-1].strip()
-    correct, status = grade_math(parsed,gold)
+    try:
+        correct, status = grade_math(parsed, gold)
+    except KeyError as exc:
+        from sympy.core.relational import Unequality
+
+        if exc.args != (Unequality,):
+            raise
+        return None, "grader_unsupported_unequality"
     if status not in {"exact","symbolic","no_boxed_answer"}:
         return None, status
     return not correct, status
@@ -89,6 +97,18 @@ def summary(root, manifest):
     write(root/"summary.json",dict(n=manifest["count"], counts=dict(counts), grade_status=dict(states),
                                   average_question_seconds=elapsed/manifest["count"]))
 
+
+
+def resume_compatible(old, current):
+    if old["count"] != current["count"]:
+        return False
+    expected = current["settings"]
+    if old["signature"] == current["signature"]:
+        return old["settings"] == expected
+    # Accept only the known predecessor, with every other run setting intact.
+    previous_code = {**expected["code"], Path(__file__).name: PRE_GRADER_FIX_SHA}
+    previous = {**expected, "code": previous_code}
+    return old["settings"] == previous and old["signature"] == digest(previous)
 
 
 def generate(args):
@@ -119,7 +139,7 @@ def generate(args):
     manifest = dict(settings=settings, signature=digest(settings), count=len(rows), complete=False)
     marker = out/"manifest.json"
     old = read(marker) if marker.exists() else None
-    if old and old["signature"] != manifest["signature"]:
+    if old and not resume_compatible(old, manifest):
         raise ValueError("Settings changed. Use a new result directory.")
     if old and old["complete"]:
         for _ in verified_rows(out,old):
@@ -137,6 +157,11 @@ def generate(args):
                    ("packages","cuda","gpu","implementation_hash","chat_template_hash")):
         raise ValueError("Resume environment changed")
     manifest["environment"] = env
+    if old and old["signature"] != manifest["signature"]:
+        manifest["grading_previous_signature"] = old["signature"]
+        print("Resuming saved rows with the Unequality grading fix.", flush=True)
+    elif old and "grading_previous_signature" in old:
+        manifest["grading_previous_signature"] = old["grading_previous_signature"]
     stop = engine.eos_ids(model,tokenizer)
     scorer_instance = scorer.DiagnosticScorer(model,cached_baselines=True)
     pack = load_pack("math")
@@ -162,7 +187,9 @@ def generate(args):
                                  seed=42,stop_ids=stop,save_tokens=True)
         response = tokenizer.decode(scores["generated_token_ids"],skip_special_tokens=True)
         parsed = extract_answer(response,"math")
-        error, status = grading(parsed,r["gold_answer"])
+        error, status = grading(parsed, r["gold_answer"])
+        if status == "grader_unsupported_unequality":
+            tqdm.write(f"{r['id']}: saved as ungraded (unsupported symbolic inequality)")
         write(dest, seal_record(dict(**r,error=error,
               parsed_answer=parsed,grade_status=status,prompt_token_ids=prompt,response=response,
               wall_seconds=perf_counter()-start,**scores)))
