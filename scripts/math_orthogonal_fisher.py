@@ -118,7 +118,8 @@ def main():
             result = seal_record(dict(id=row["id"], error=row["error"], source_hash=row["record_hash"],
                 radial_replay_mae=float(np.mean(np.abs(np.array(radial) - cached))),
                 radial_cached_mean=float(np.mean(cached)),
-                scores=dict(orthogonal=pool(orth), radial_cached=pool(cached), ratio=pool(ratio))))
+                scores=dict(orthogonal=pool(orth), radial_replay=pool(radial),
+                            radial_cached=pool(cached), ratio=pool(ratio))))
             write(dest, result)
         results.append(result)
         if len(results) == args.limit:
