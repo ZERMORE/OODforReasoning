@@ -1,4 +1,4 @@
-"""Replay Qwen3 Omni-MATH to compare cross-layer Fisher energy and JS."""
+"""Replay Qwen3 MATH or Omni-MATH to compare cross-layer Fisher energy and JS."""
 import argparse
 from collections import Counter
 from contextlib import ExitStack
@@ -81,11 +81,19 @@ def trace(model, row, layers, chunk):
     return values, audit
 
 
+def difficulty_of(row, task):
+    if task == "omni":
+        return float(row["difficulty"])
+    return int(row["level"].removeprefix("Level "))
+
+
 def select(args, source, settings):
     questions = args.questions / "questions.json"
     if file_hash(questions) != settings["sample"]["questions_sha256"]:
         raise ValueError("Prepared questions do not match original generation")
-    eligible = [q for q in read(questions) if float(q["difficulty"]) >= args.min_difficulty]
+    task = settings["sample"]["task"]
+    minimum = args.min_difficulty if task == "omni" else args.min_level
+    eligible = [q for q in read(questions) if difficulty_of(q, task) >= minimum]
     selected, seen, counts = [], set(), Counter()
     limits = {"fit": args.fit_limit, "test": args.test_limit}
     for q in sorted(eligible, key=lambda q: digest([42, q["question_hash"]])):
@@ -93,7 +101,8 @@ def select(args, source, settings):
         if q["question_hash"] in seen or (limits[split] and counts[split] >= limits[split]):
             continue
         row = read(source / "rows" / (digest(q["id"]) + ".json"))
-        if any(row[k] != q[k] for k in ("id", "split", "question_hash", "difficulty")):
+        if (any(row[k] != q[k] for k in ("id", "split", "question_hash"))
+                or difficulty_of(row, task) != difficulty_of(q, task)):
             raise ValueError(f"Source question mismatch: {q['id']}")
         if row["error"] is None or not row["token_scores"]:
             continue
@@ -117,14 +126,17 @@ def replay_job(args):
     model_path = (args.model or Path(settings["model"])).resolve()
     config_path = model_path / "config.json"
     config = read(config_path)
-    if (not parent["complete"] or settings["sample"]["task"] != "omni"
+    task = settings["sample"]["task"]
+    if (not parent["complete"] or task not in {"math", "omni"}
             or config["model_type"] != "qwen3" or file_hash(config_path) != settings["model_config"]):
-        raise ValueError("Use completed Qwen3 Omni-MATH output and its original checkpoint")
+        raise ValueError("Use completed Qwen3 MATH or Omni-MATH output and its original checkpoint")
     depth = config["num_hidden_layers"]
     layers = [depth - 4, depth - 8]
     selected = select(args, source, settings)
     plan = dict(source=parent["signature"], model=str(model_path), layers=layers, final_layer=depth,
-                chunk=args.chunk, min_difficulty=args.min_difficulty, selection=digest(selected),
+                chunk=args.chunk, task=task, selection=digest(selected),
+                difficulty_filter={"min_difficulty": args.min_difficulty} if task == "omni"
+                                  else {"min_level": args.min_level},
                 channels=list(CHANNELS), implementation=file_hash(__file__),
                 radial_reader=file_hash(radial_depth.__file__))
     manifest = dict(settings=plan, count=len(selected), signature=digest(plan), complete=False)
@@ -167,7 +179,7 @@ def replay_job(args):
         saved = [t["scores"] for t in row["token_scores"]]
         reference = np.asarray([s["fisher_radial"] for s in saved])
         scores = trajectory_scores(values, audit, saved)
-        write(dest, seal_record(dict(**entry, error=row["error"], difficulty=row["difficulty"],
+        write(dest, seal_record(dict(**entry, error=row["error"], difficulty=difficulty_of(row, task),
               clean=row["parsed_answer"] is not None and row["stop_reason"] != "max_new_tokens",
               n_tokens=len(values), winner_logp=float(audit[:, 1].mean()), scores=scores,
               channels=values.tolist(), audit_mae=float(np.abs(reference-audit[:, 0]).mean()),
@@ -282,6 +294,8 @@ def main():
     replay.add_argument("--questions", type=Path, required=True)
     replay.add_argument("--model", type=Path)
     replay.add_argument("--min-difficulty", type=float, default=7.)
+    replay.add_argument("--min-level", type=int, choices=range(1, 6), default=4,
+                        help="Minimum MATH level, inclusive")
     replay.add_argument("--fit-limit", type=int, default=0)
     replay.add_argument("--test-limit", type=int, default=0)
     replay.add_argument("--chunk", type=int, default=32)
