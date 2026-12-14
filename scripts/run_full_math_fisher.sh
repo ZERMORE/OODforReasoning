@@ -24,14 +24,21 @@ model="${3:-qwen3}"
 case "$task/$model" in
   math/qwen25) arch=qwen2; checkpoint="${QWEN25_MODEL_PATH:-}" ;;
   math/qwen3|omni/qwen3) arch=qwen3; checkpoint="${QWEN3_MODEL_PATH:-}" ;;
-  *) echo 'Supported runs: math qwen25, math qwen3, omni qwen3' >&2; exit 2 ;;
+  math/llama31)
+    arch=llama
+    checkpoint="${LLAMA31_MODEL_PATH:-}"
+    if [[ -z "$checkpoint" && -d "$data/models/Meta-Llama-3.1-8B-Instruct" ]]; then
+      checkpoint="$data/models/Meta-Llama-3.1-8B-Instruct"
+    fi
+    ;;
+  *) echo 'Supported runs: math qwen25, math qwen3, math llama31, omni qwen3' >&2; exit 2 ;;
 esac
 dest="$root/$model-$task"
 limit=()
 case "$phase" in
   smoke) dest="$dest-smoke"; limit=(--limit "${SMOKE_LIMIT:-4}") ;;
   generate|summarize) ;;
-  *) echo 'Usage: bash scripts/run_full_math_fisher.sh {prepare|smoke|generate|summarize} {math|omni} [qwen3|qwen25]' >&2; exit 2 ;;
+  *) echo 'Usage: bash scripts/run_full_math_fisher.sh {prepare|smoke|generate|summarize} {math|omni} [qwen3|qwen25|llama31]' >&2; exit 2 ;;
 esac
 export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1
 mkdir -p "$root"
@@ -41,7 +48,7 @@ if [[ "$phase" == summarize ]]; then
   exec python -m geom_diagnostics.full_math_fisher summarize "${common[@]}" --output "$dest"
 fi
 if [[ -z "$checkpoint" ]]; then
-  echo "Set QWEN25_MODEL_PATH or QWEN3_MODEL_PATH for $model" >&2
+  echo "Set QWEN25_MODEL_PATH, QWEN3_MODEL_PATH, or LLAMA31_MODEL_PATH for $model" >&2
   exit 2
 fi
 exec python -m geom_diagnostics.full_math_fisher generate "${common[@]}" \

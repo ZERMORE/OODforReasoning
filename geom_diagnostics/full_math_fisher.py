@@ -207,7 +207,7 @@ def main():
     parser.add_argument("--math-export", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--model", type=Path)
-    parser.add_argument("--model-type", choices=("qwen2","qwen3"))
+    parser.add_argument("--model-type", choices=("qwen2","qwen3","llama"))
     parser.add_argument("--max-tokens", type=positive, default=8192)
     parser.add_argument("--limit", type=positive)
     parser.add_argument("--device", default="cuda")
